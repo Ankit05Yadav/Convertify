@@ -1,3 +1,5 @@
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
 const state = {
     imageFiles: [],
     pdfToImageFile: null,
@@ -311,36 +313,31 @@ document.getElementById('convertPdfBtn').addEventListener('click', async () => {
 
     try {
         const arrayBuffer = await state.pdfToImageFile.arrayBuffer();
-        const pdf = await PDFLib.PDFDocument.load(arrayBuffer);
-        const pages = pdf.getPages();
+        const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+        const pdf = await loadingTask.promise;
+        const totalPages = pdf.numPages;
         const scale = parseFloat(pdfScaleSlider.value);
 
         state.extractedImages = [];
 
-        for (let i = 0; i < pages.length; i++) {
-            progressFill.style.width = ((i + 1) / pages.length * 100) + '%';
-            progressText.textContent = `Processing page ${i + 1} of ${pages.length}....`;
+        for (let i = 1; i <= totalPages; i++) {
+            progressFill.style.width = (i / totalPages * 100) + '%';
+            progressText.textContent = `Processing page ${i} of ${totalPages}...`;
 
+            const page = await pdf.getPage(i);
+            const viewport = page.getViewport({ scale: scale });
+            
             const canvas = document.createElement('canvas');
-            const ctx = canvas.getContext('2d');
-            const page = pages[i];
-            const { width, height } = page.getSize();
+            const context = canvas.getContext('2d');
+            canvas.height = viewport.height;
+            canvas.width = viewport.width;
 
-            canvas.width = width * scale;
-            canvas.height = height * scale;
+            const renderContext = {
+                canvasContext: context,
+                viewport: viewport
+            };
 
-            ctx.fillStyle = 'white',
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            ctx.fillStyle = '#e2e8f0';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.fillStyle = '#64748b';
-            ctx.font = 'bold 30px Arial';
-            ctx.textAlign = 'center';
-            ctx.font = 'bold 30px Arial';
-            ctx.textAlign = 'center';
-            ctx.fillStyle = '#64748b';
-            ctx.fillText(`Page ${i + 1}`, canvas.width / 2, canvas.height / 2);
+            await page.render(renderContext).promise;
 
             const dataUrl = canvas.toDataURL(`image/${state.currentPdfImageFormat}`, 0.9);
             const blob = await fetch(dataUrl).then(r => r.blob());
@@ -348,7 +345,7 @@ document.getElementById('convertPdfBtn').addEventListener('click', async () => {
             state.extractedImages.push({
                 url: URL.createObjectURL(blob),
                 blob: blob,
-                name: `page_${i + 1}.${state.currentPdfImageFormat}`
+                name: `page_${i}.${state.currentPdfImageFormat}`
             });
         }
 
@@ -356,22 +353,22 @@ document.getElementById('convertPdfBtn').addEventListener('click', async () => {
         setButtonLoading(btn, false);
 
         resultsContainer.innerHTML = `
-                    <div class="result-grid">
-                        ${state.extractedImages.map((img, idx) => `
-                            <div class="result-item" onclick="downloadExtractedImage(${idx})">
-                                <img src="${img.url}" alt="Page ${idx + 1}">
-                                <div class="result-overlay">Page ${idx + 1}</div>
-                            </div>
-                        `).join('')}
+            <div class="result-grid">
+                ${state.extractedImages.map((img, idx) => `
+                    <div class="result-item" onclick="downloadExtractedImage(${idx})">
+                        <img src="${img.url}" alt="Page ${idx + 1}">
+                        <div class="result-overlay">Page ${idx + 1}</div>
                     </div>
-                    <button class="download-all-btn" onclick="downloadAllExtracted()" style="margin-top: 1rem;">
-                        <span>⬇️</span> Download All Pages
-                    </button>
-                `;
+                `).join('')}
+            </div>
+            <button class="download-all-btn" onclick="downloadAllExtracted()" style="margin-top: 1rem;">
+                <span>⬇️</span> Download All Pages
+            </button>
+        `;
         resultsContainer.classList.add('active');
         showToast('PDF converted to images!', 'success');
     } catch (error) {
-        showToast('Error processing PDF:' + error.message, 'error');
+        showToast('Error processing PDF: ' + error.message, 'error');
         setButtonLoading(btn, false);
         progressContainer.classList.remove('active');
     }
@@ -431,7 +428,7 @@ function updateImagesToPdfPreview() {
     let draggedItem = null;
     imagesToPdfList.querySelectorAll('.preview-item').forEach(item => {
         item.addEventListener('dragstart', (e) => {
-            draggedItem - item;
+            draggedItem = item;
             item.style.opacity = '0.5'
         });
 
@@ -475,7 +472,7 @@ function getDragAfterElement(container, y) {
 
 window.removeImageFromPdf = (index) => {
     state.imagesToPdfFiles.splice(index, 1);
-    updateImagePreview();
+    updateImagesToPdfPreview();
     if (state.imagesToPdfFiles.length === 0) {
         imagesToPdfPreview.classList.remove('active');
         imagesToPdfControls.style.display = 'none';
@@ -483,10 +480,10 @@ window.removeImageFromPdf = (index) => {
     }
 };
 
-document.querySelectorAll('#imagesToPdfResults .format-btn').forEach(btn => {
+document.querySelectorAll('#imagesToPdfControls .format-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-        document.querySelectorAll('#imagesToPdfResults .format-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('actrive');
+        document.querySelectorAll('#imagesToPdfControls .format-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
         state.pdfPageSize = btn.dataset.size;
     });
 });
